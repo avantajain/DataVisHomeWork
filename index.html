@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Australia Cricket Data Map</title>
+  <script src="https://cdn.jsdelivr.net/npm/vega@5.22.1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5.6.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6.21.0"></script>
+</head>
+
+<body>
+
+  <h1>Australia Cricket Data Map</h1>
+  <div id="vis"></div>
+
+  <script type="text/javascript">
+    var spec = {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "width": 800,
+      "height": 600,
+      "title": "Cricket Data Points in Australia",
+      "projection": {
+        "type": "mercator",
+        "center": [133.7751, -25.2744],
+        "scale": 900
+      },
+      "layer": [
+        {
+          "data": {
+            "url": "https://raw.githubusercontent.com/codeforgermany/click_that_hood/master/public/data/australia.geojson",
+            "format": { "type": "json", "property": "features" }
+          },
+          "transform": [
+            {
+              "lookup": "properties.name",
+              "from": {
+                "data": {
+                  "values": "State / Territory,NumberOfPlayers,RepresentedAustraliaCount,WorldCupWinnerCount,Population,RepresentedPerMillion,WorldCupWinnersPerMillion,Latitude,Longitude\nAustralian Capital Territory,8,2,0,469000,4.264392,0,-35.4735,149.0124\nNew South Wales,8,6,3,8395000,0.714711,0.357356,-32.1692,147.0179\nNorthern Territory,8,2,2,252000,7.936508,7.936508,-19.4914,132.5509\nQueensland,8,4,3,5496000,0.727802,0.545852,-22.5752,144.0852\nSouth Australia,8,4,2,1860000,2.150538,1.075269,-30.0002,136.2092\nTasmania,8,2,2,573000,3.490401,3.490401,-41.4545,145.9707\nVictoria,8,4,3,6865000,0.582666,0.436999,-36.978,144.774\nWestern Australia,8,5,3,2878000,1.741023,1.041043,-25.2701,121.7374\n",
+                  "format": { "type": "csv" }
+                },
+                "key": "State / Territory",
+                "fields": [
+                  "NumberOfPlayers",
+                  "RepresentedAustraliaCount",
+                  "WorldCupWinnerCount",
+                  "Population",
+                  "RepresentedPerMillion",
+                  "WorldCupWinnersPerMillion",
+                  "Latitude",
+                  "Longitude"
+                ]
+              }
+            }
+          ],
+          "mark": { "type": "geoshape", "stroke": "white" },
+          "encoding": {
+            "color": {
+              "field": "RepresentedPerMillion",
+              "type": "quantitative",
+              "scale": { "scheme": "blues" },
+              "title": "Represented per million"
+            },
+            "tooltip": [
+              { "field": "properties.name", "type": "nominal", "title": "State / Territory" },
+              { "field": "RepresentedPerMillion", "type": "quantitative" },
+              { "field": "WorldCupWinnerCount", "type": "quantitative" },
+              { "field": "Population", "type": "quantitative" }
+            ]
+          }
+        }
+      ]
+    };
+    vegaEmbed('#vis', spec);
+  </script>
+
+</body>
+
+</html>
