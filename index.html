@@ -1,76 +1,224 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-  <title>Australia Cricket Data Map</title>
-  <script src="https://cdn.jsdelivr.net/npm/vega@5.22.1"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5.6.0"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6.21.0"></script>
+  <meta charset="UTF-8">
+  <title>Australian Cricket Visualisations</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/vega@5.29.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5.18.1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6.24.0"></script>
+
+  <style>
+    body {
+      font-family: sans-serif;
+      background-color: #f4f4f4;
+      color: #333;
+    }
+
+    .container {
+      width: 80%;
+      margin: auto;
+      background: white;
+      padding: 20px;
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+    }
+
+    h1,
+    h2 {
+      text-align: center;
+      color: #2c3e50;
+    }
+
+    .vis-container {
+      margin-bottom: 40px;
+    }
+
+    #choropleth_map {
+      min-height: 500px;
+    }
+  </style>
 </head>
 
 <body>
 
-  <h1>Australia Cricket Data Map</h1>
-  <div id="vis"></div>
+  <div class="container">
+    <div class="vis-container">
+      <h2>Australian Cricket Player Map</h2>
+      <p style="text-align: center;">Choropleth map showing the number of players representing Australia per million
+        people.</p>
+      <div id="choropleth_map">Loading map...</div>
+    </div>
 
-  <script type="text/javascript">
-    var spec = {
-      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
-      "width": 800,
-      "height": 600,
-      "title": "Cricket Data Points in Australia",
-      "projection": {
-        "type": "mercator",
-        "center": [133.7751, -25.2744],
-        "scale": 900
-      },
-      "layer": [
-        {
-          "data": {
-            "url": "https://raw.githubusercontent.com/codeforgermany/click_that_hood/master/public/data/australia.geojson",
-            "format": { "type": "json", "property": "features" }
-          },
-          "transform": [
-            {
-              "lookup": "properties.name",
-              "from": {
-                "data": {
-                  "values": "State / Territory,NumberOfPlayers,RepresentedAustraliaCount,WorldCupWinnerCount,Population,RepresentedPerMillion,WorldCupWinnersPerMillion,Latitude,Longitude\nAustralian Capital Territory,8,2,0,469000,4.264392,0,-35.4735,149.0124\nNew South Wales,8,6,3,8395000,0.714711,0.357356,-32.1692,147.0179\nNorthern Territory,8,2,2,252000,7.936508,7.936508,-19.4914,132.5509\nQueensland,8,4,3,5496000,0.727802,0.545852,-22.5752,144.0852\nSouth Australia,8,4,2,1860000,2.150538,1.075269,-30.0002,136.2092\nTasmania,8,2,2,573000,3.490401,3.490401,-41.4545,145.9707\nVictoria,8,4,3,6865000,0.582666,0.436999,-36.978,144.774\nWestern Australia,8,5,3,2878000,1.741023,1.041043,-25.2701,121.7374\n",
-                  "format": { "type": "csv" }
-                },
-                "key": "State / Territory",
-                "fields": [
-                  "NumberOfPlayers",
-                  "RepresentedAustraliaCount",
-                  "WorldCupWinnerCount",
-                  "Population",
-                  "RepresentedPerMillion",
-                  "WorldCupWinnersPerMillion",
-                  "Latitude",
-                  "Longitude"
-                ]
-              }
-            }
-          ],
-          "mark": { "type": "geoshape", "stroke": "white" },
+    <hr>
+
+    <div class="vis-container">
+      <h2>Players Who Have Represented Australia</h2>
+      <p style="text-align: center;">Bar chart showing the number of players from each state/territory that have
+        represented Australia.</p>
+      <div id="bar_chart"></div>
+    </div>
+  </div>
+
+
+  <script>
+    // ===================================================================
+    // Choropleth: fetch GeoJSON + CSV, merge client-side and render.
+    // This avoids lookup-transform issues or CORS/relative-path mismatches
+    // when the page is opened locally. We attach CSV values to each
+    // feature's properties and then render the geojson directly.
+    // ===================================================================
+
+    async function embedChoropleth() {
+      const geoUrl = 'https://raw.githubusercontent.com/codeforgermany/click_that_hood/master/public/data/australia.geojson';
+      const csvUrl = 'CricketDataset.csv';
+
+      function parseCSV(text) {
+        const lines = text.trim().split(/\r?\n/);
+        const header = lines.shift().split(',').map(h => h.trim());
+        return lines.map(line => {
+          const cols = line.split(',').map(c => c.trim());
+          const obj = {};
+          for (let i = 0; i < header.length; i++) obj[header[i]] = cols[i] === undefined ? '' : cols[i];
+          return obj;
+        });
+      }
+
+      try {
+        const [geoResp, csvResp] = await Promise.all([fetch(geoUrl), fetch(csvUrl)]);
+        if (!geoResp.ok) throw new Error('Failed to load GeoJSON: ' + geoResp.statusText);
+        if (!csvResp.ok) throw new Error('Failed to load CSV: ' + csvResp.statusText);
+
+        const geo = await geoResp.json();
+        const csvText = await csvResp.text();
+        const rows = parseCSV(csvText);
+
+        // Build a lookup from state name -> row
+        const rowMap = {};
+        rows.forEach(r => { if (r['State / Territory']) rowMap[r['State / Territory'].trim()] = r; });
+
+        // Attach numeric values onto feature.properties for easy encoding
+        geo.features.forEach(f => {
+          const name = f.properties && f.properties.name ? f.properties.name.trim() : '';
+          const r = rowMap[name];
+          if (r) {
+            // defensively parse numbers (remove stray characters)
+            const rpm = (r.RepresentedPerMillion || '').toString().replace(/[^0-9.\-eE]/g, '');
+            const wcc = (r.WorldCupWinnerCount || '').toString().replace(/[^0-9.\-eE]/g, '');
+            const pop = (r.Population || '').toString().replace(/[^0-9.\-eE]/g, '');
+            f.properties.RepresentedPerMillion = Number(rpm) || 0;
+            f.properties.WorldCupWinnerCount = Number(wcc) || 0;
+            f.properties.Population = Number(pop) || 0;
+          } else {
+            f.properties.RepresentedPerMillion = 0;
+            f.properties.WorldCupWinnerCount = 0;
+            f.properties.Population = 0;
+          }
+        });
+
+        // Diagnostic logging to help debug mapping issues
+        console.log('CSV rows:', rows);
+        console.log('CSV row keys (states):', Object.keys(rowMap));
+        let matched = 0;
+        const rpmValues = [];
+        geo.features.forEach(f => {
+          const name = f.properties && f.properties.name ? f.properties.name.trim() : '';
+          const val = f.properties.RepresentedPerMillion;
+          if (val && isFinite(val) && val !== 0) matched++;
+          rpmValues.push(Number(val) || 0);
+          console.log('feature:', name, '->', val);
+        });
+        console.log('Matched features with non-zero RepresentedPerMillion:', matched, 'of', geo.features.length);
+
+        // Compute a safe color domain so Vega doesn't warn about infinite extents
+        const maxRPM = rpmValues.length ? Math.max(...rpmValues) : 0;
+        const colorDomain = (isFinite(maxRPM) && maxRPM > 0) ? [0, maxRPM] : [0, 1];
+        console.log('Computed color domain for RepresentedPerMillion:', colorDomain);
+
+        const mergedSpec = {
+          "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+          // use explicit sizes so projection/scale behaves predictably
+          "width": 800,
+          "height": 600,
+          "title": "Players Representing Australia Per Million People",
+          // center/scale the projection on Australia (helps visibility)
+          "projection": { "type": "mercator", "center": [133.7751, -25.2744], "scale": 900 },
+          // Provide the FeatureCollection and tell Vega-Lite to use the 'features' array
+          "data": { "values": geo, "format": { "type": "json", "property": "features" } },
+          "mark": { "type": "geoshape", "stroke": "#333", "strokeWidth": 0.8 },
           "encoding": {
             "color": {
-              "field": "RepresentedPerMillion",
+              "field": "properties.RepresentedPerMillion",
               "type": "quantitative",
-              "scale": { "scheme": "blues" },
-              "title": "Represented per million"
+              "scale": { "scheme": "blues", "domain": colorDomain },
+              "title": "Represented per Million"
             },
             "tooltip": [
               { "field": "properties.name", "type": "nominal", "title": "State / Territory" },
-              { "field": "RepresentedPerMillion", "type": "quantitative" },
-              { "field": "WorldCupWinnerCount", "type": "quantitative" },
-              { "field": "Population", "type": "quantitative" }
+              { "field": "properties.RepresentedPerMillion", "type": "quantitative", "format": ".2f", "title": "Represented/Million" },
+              { "field": "properties.WorldCupWinnerCount", "type": "quantitative", "title": "World Cup Winners" },
+              { "field": "properties.Population", "type": "quantitative", "title": "Population" }
             ]
           }
+        };
+
+        await vegaEmbed('#choropleth_map', mergedSpec, { "actions": false });
+        console.log('choropleth embed finished');
+      } catch (err) {
+        console.error(err);
+        const el = document.getElementById('choropleth_map');
+        if (el) el.innerHTML = '<p style="color:darkred;text-align:center;">Could not load choropleth map. See console for details.</p>';
+      }
+    }
+
+    // Run the async embed function
+    embedChoropleth();
+
+
+    // ===================================================================
+    // 2. SPECIFICATION FOR THE NEW INTERACTIVE BAR CHART
+    // ===================================================================
+    const barChartSpec = {
+      "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+      "title": "Players Representing Australia by State/Territory",
+      "width": "container",
+      "data": { "url": "CricketDataset.csv" },
+      "params": [{
+        "name": "min_players", "value": 0,
+        "bind": { "input": "range", "min": 0, "max": 6, "step": 1, "name": "Minimum Representatives: " }
+      }],
+      "transform": [{ "filter": "datum.RepresentedAustraliaCount >= min_players" }],
+      "layer": [
+        {
+          "mark": { "type": "bar" },
+          "encoding": {
+            "x": { "field": "State / Territory", "type": "nominal", "title": "State / Territory", "axis": { "labelAngle": -45 }, "sort": "-y" },
+            "y": { "field": "RepresentedAustraliaCount", "type": "quantitative", "title": "Number of Players" },
+            "tooltip": [
+              { "field": "State / Territory", "type": "nominal" },
+              { "field": "RepresentedAustraliaCount", "type": "quantitative", "title": "Represented Australia" },
+              { "field": "WorldCupWinnerCount", "type": "quantitative", "title": "World Cup Winners" }
+            ]
+          }
+        },
+        {
+          "mark": { "type": "rule", "color": "red", "strokeWidth": 2, "strokeDash": [5, 5] },
+          "encoding": { "y": { "datum": 3.0 } }
+        },
+        {
+          "mark": { "type": "text", "align": "left", "baseline": "bottom", "dx": 5, "dy": -5, "color": "red", "text": "Average (3.0)" },
+          "encoding": { "x": { "value": 0 }, "y": { "datum": 3.0 } }
         }
       ]
     };
-    vegaEmbed('#vis', spec);
+
+
+    // ===================================================================
+    // 3. EMBED BOTH VISUALIZATIONS INTO THEIR DIVS
+    // ===================================================================
+    // The choropleth is embedded asynchronously by embedChoropleth().
+    vegaEmbed('#bar_chart', barChartSpec, { "actions": false });
+
   </script>
 
 </body>
